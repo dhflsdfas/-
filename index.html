@@ -1,0 +1,302 @@
+﻿<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>中友美食街即時座位分布</title>
+  <style>
+    :root {
+      --bg: #f4f6f9;
+      --card: #ffffff;
+      --text: #1f2937;
+      --muted: #6b7280;
+      --empty: #16a34a;
+      --student: #2563eb;
+      --general: #d97706;
+      --issue: #dc2626;
+      --border: #e5e7eb;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Microsoft JhengHei", "Noto Sans TC", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+    header {
+      background: #111827;
+      color: #fff;
+      padding: 18px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+    }
+    header h1 { margin: 0; font-size: 20px; }
+    header .meta { font-size: 13px; color: #d1d5db; }
+    .container { max-width: 1120px; margin: 18px auto; padding: 0 14px; }
+    .sync-row {
+      display: flex;
+      justify-content: flex-end;
+      margin-bottom: 12px;
+    }
+    .sync-tag {
+      font-size: 13px;
+      color: #374151;
+      background: #e5e7eb;
+      padding: 6px 12px;
+      border-radius: 8px;
+    }
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+    .card {
+      background: var(--card);
+      border-radius: 12px;
+      padding: 16px;
+      border: 1px solid var(--border);
+      box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+      margin-bottom: 14px;
+    }
+    .kpi-label { font-size: 13px; color: var(--muted); }
+    .kpi-val { font-size: 25px; font-weight: 700; margin-top: 4px; }
+    .banner { padding: 14px 16px; border-radius: 10px; margin-bottom: 14px; font-weight: 600; font-size: 15px; }
+    .banner.ok { background: #dcfce7; color: #14532d; }
+    .banner.warn { background: #fef3c7; color: #78350f; }
+    .banner.high { background: #fee2e2; color: #7f1d1d; }
+    .recommend-box {
+      background: #eff6ff;
+      border: 1px solid #93c5fd;
+      border-radius: 10px;
+      padding: 14px 16px;
+      margin-top: 10px;
+      font-size: 16px;
+      font-weight: 700;
+      color: #1e3a8a;
+    }
+    .recommend-sub {
+      font-size: 13px;
+      font-weight: 400;
+      color: #1d4ed8;
+      margin-top: 4px;
+    }
+    .bldg-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .bldg-title { font-size: 18px; font-weight: 700; }
+    .bldg-sub { font-size: 13px; color: var(--muted); margin-top: 3px; }
+    .stack-bar {
+      height: 18px;
+      border-radius: 999px;
+      overflow: hidden;
+      display: flex;
+      background: #e5e7eb;
+      margin: 10px 0 12px;
+    }
+    .seg-empty { background: var(--empty); }
+    .seg-student { background: var(--student); }
+    .seg-general { background: var(--general); }
+    .seg-issue { background: var(--issue); }
+    .metrics-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+      font-size: 14px;
+      margin-bottom: 12px;
+    }
+    .metrics-row span b { font-weight: 700; }
+    .actions-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    button {
+      font-family: inherit;
+      font-size: 13px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      padding: 8px 11px;
+      background: #f9fafb;
+      cursor: pointer;
+      font-weight: 600;
+    }
+    button:hover { background: #eef2f7; }
+    .legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 13px; margin-bottom: 12px; }
+    .legend span { display: inline-flex; align-items: center; gap: 6px; }
+    .dot { width: 11px; height: 11px; border-radius: 50%; display: inline-block; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>中友美食街即時座位分布</h1>
+      <div class="meta">每 4 秒全體同步更新，快速判斷前往哪一棟</div>
+    </div>
+    <div class="meta">總座位數 700 席</div>
+  </header>
+
+  <div class="container">
+    <div class="sync-row">
+      <span class="sync-tag" id="sync-time">同步中...</span>
+    </div>
+
+    <div id="crowd-banner" class="banner ok">載入座位狀態中...</div>
+
+    <div class="grid-3" id="kpi-grid"></div>
+
+    <div class="card">
+      <strong>入座指引</strong>
+      <div class="recommend-box" id="recommend-box">載入中...</div>
+    </div>
+
+    <div class="legend">
+      <span><i class="dot" style="background:var(--empty)"></i>空位</span>
+      <span><i class="dot" style="background:var(--student)"></i>學生使用中</span>
+      <span><i class="dot" style="background:var(--general)"></i>非學生/家庭使用中</span>
+      <span><i class="dot" style="background:var(--issue)"></i>異常/待清潔</span>
+    </div>
+
+    <div id="buildings-container"></div>
+  </div>
+
+  <script>
+    const ORDER = ["A棟", "B棟", "C棟"];
+    let state = null;
+    let pollTimer = null;
+
+    async function api(path, method = "GET", body = null) {
+      const opts = { method, headers: { "Content-Type": "application/json" } };
+      if (body) opts.body = JSON.stringify(body);
+      const res = await fetch(path, opts);
+      return res.json();
+    }
+
+    function getStats(data) {
+      const bMap = data.buildings || {};
+      let totalSeats = 0, totalEmpty = 0, totalOcc = 0;
+      const list = ORDER.map(name => {
+        const b = bMap[name] || { total: 0, subtitle: "", empty: 0, student: 0, general: 0, issue: 0 };
+        const occ = b.student + b.general;
+        const rate = b.total ? (occ / b.total) * 100 : 0;
+        const waitMin = rate >= 95 ? 10 : rate >= 88 ? 6 : rate >= 80 ? 3 : 0;
+        totalSeats += b.total;
+        totalEmpty += b.empty;
+        totalOcc += occ;
+        return { name, ...b, occ, rate, waitMin };
+      });
+      const totalRate = totalSeats ? (totalOcc / totalSeats) * 100 : 0;
+      return { list, totalSeats, totalEmpty, totalRate };
+    }
+
+    function getRecommendation(stats) {
+      if (stats.totalEmpty <= 0) {
+        return {
+          title: "目前各棟空位已滿，建議先外帶或稍候更新",
+          sub: "預估等候時間：約 10 分鐘以上"
+        };
+      }
+      // 直接依「目前空位最多」且入座率較低的棟別推薦
+      const best = [...stats.list].sort((a, b) => b.empty - a.empty)[0];
+      const waitText = best.waitMin === 0 ? "目前免排隊，可直接入座" : `預估等候約 ${best.waitMin} 分鐘`;
+      return {
+        title: `建議前往${best.name}尋找座位`,
+        sub: `目前空位約 ${best.empty} 席・${waitText}`
+      };
+    }
+
+    function render() {
+      if (!state) return;
+      const stats = getStats(state);
+
+      const banner = document.getElementById("crowd-banner");
+      banner.className = "banner " + (stats.totalRate >= 85 ? "high" : stats.totalRate >= 60 ? "warn" : "ok");
+      banner.textContent = stats.totalRate >= 85
+        ? `目前全館入座率 ${stats.totalRate.toFixed(1)}%，座位較緊湊，建議優先看下方指引或改外帶。`
+        : stats.totalRate >= 60
+          ? `目前全館入座率 ${stats.totalRate.toFixed(1)}%，人潮適中，可依下方指引前往。`
+          : `目前全館入座率 ${stats.totalRate.toFixed(1)}%，座位充裕，可安心前往。`;
+
+      document.getElementById("kpi-grid").innerHTML = `
+        <div class="card"><div class="kpi-label">總座位數</div><div class="kpi-val">${stats.totalSeats} 席</div></div>
+        <div class="card"><div class="kpi-label">目前空位</div><div class="kpi-val">${stats.totalEmpty} 席</div></div>
+        <div class="card"><div class="kpi-label">整體入座率</div><div class="kpi-val">${stats.totalRate.toFixed(1)}%</div></div>
+      `;
+
+      const rec = getRecommendation(stats);
+      document.getElementById("recommend-box").innerHTML = `
+        ${rec.title}
+        <div class="recommend-sub">${rec.sub}</div>
+      `;
+
+      document.getElementById("buildings-container").innerHTML = stats.list.map(b => {
+        const pEmpty = (b.empty / b.total) * 100;
+        const pStu = (b.student / b.total) * 100;
+        const pGen = (b.general / b.total) * 100;
+        const pIss = (b.issue / b.total) * 100;
+        return `
+          <div class="card">
+            <div class="bldg-head">
+              <div>
+                <div class="bldg-title">${b.name}（約 ${b.total} 席）</div>
+                <div class="bldg-sub">${b.subtitle}</div>
+              </div>
+              <div>入座率 <strong>${b.rate.toFixed(1)}%</strong></div>
+            </div>
+            <div class="stack-bar">
+              <div class="seg-empty" style="width:${pEmpty}%"></div>
+              <div class="seg-student" style="width:${pStu}%"></div>
+              <div class="seg-general" style="width:${pGen}%"></div>
+              <div class="seg-issue" style="width:${pIss}%"></div>
+            </div>
+            <div class="metrics-row">
+              <span>空位：<b>${b.empty}</b></span>
+              <span>學生：<b>${b.student}</b></span>
+              <span>非學生/家庭：<b>${b.general}</b></span>
+              <span>異常/待清潔：<b>${b.issue}</b></span>
+            </div>
+            <div class="actions-row">
+              <button onclick="act('${b.name}','arrive_student')">+1 學生入座</button>
+              <button onclick="act('${b.name}','arrive_general')">+1 家庭/非學生入座</button>
+              <button onclick="act('${b.name}','leave')">-1 離席釋出</button>
+              <button onclick="act('${b.name}','issue')">+1 異常</button>
+              <button onclick="act('${b.name}','clean')">排除 1 異常</button>
+            </div>
+          </div>
+        `;
+      }).join("");
+
+      document.getElementById("sync-time").textContent = "每 4 秒同步更新・最後更新：" + (state.updated_at || new Date().toLocaleTimeString("zh-TW"));
+    }
+
+    async function act(building, action) {
+      state = await api("/api/building-action", "POST", { building, action });
+      render();
+    }
+
+    function startPolling() {
+      if (pollTimer) clearInterval(pollTimer);
+      pollTimer = setInterval(async () => {
+        try {
+          state = await api("/api/state");
+          render();
+        } catch (e) {}
+      }, 4000);
+    }
+
+    (async () => {
+      state = await api("/api/state");
+      render();
+      startPolling();
+    })();
+  </script>
+</body>
+</html>
