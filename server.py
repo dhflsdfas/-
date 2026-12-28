@@ -22,6 +22,8 @@ FILE_LOCK = threading.Lock()
 SIM_INTERVAL_SEC = 4
 
 TOTAL_SEATS_TARGET = 700
+WEEKDAY_NAMES = ["週一", "週二", "週三", "週四", "週五", "週六", "週日"]
+FULL_HOURS_LABEL = "週一至週四及週日 11:00–21:30；週五、週六 11:00–22:00"
 
 BUILDING_CONFIG = {
     "A棟": {
@@ -49,63 +51,54 @@ def now_tw():
 def get_schedule_info(dt):
     # weekday(): 0=Mon ... 4=Fri, 5=Sat, 6=Sun
     wd = dt.weekday()
+    wd_label = WEEKDAY_NAMES[wd]
+    time_label = dt.strftime("%H:%M")
     is_fri_sat = wd in (4, 5)
-    close_minutes = 22 * 60 if is_fri_sat else 21 * 60 + 30
     open_minutes = 11 * 60
+    close_minutes = 22 * 60 if is_fri_sat else 21 * 60 + 30
     cur_minutes = dt.hour * 60 + dt.minute + dt.second / 60.0
-
-    hours_label = (
-        "週五、週六 11:00–22:00"
-        if is_fri_sat
-        else "週一至週四及週日 11:00–21:30"
-    )
-    day_type = "週五、週六" if is_fri_sat else "週一至週四及週日"
 
     if cur_minutes < open_minutes or cur_minutes >= close_minutes:
         return {
             "is_open": False,
             "target_ratio": 0.0,
-            "hours_label": hours_label,
-            "phase_label": f"{day_type}已打烊（入座率 0%）",
+            "hours_label": FULL_HOURS_LABEL,
+            "phase_label": f"{wd_label} {time_label}・已打烊（入座率 0%）",
         }
 
-    # 11:00 起算小時數（小數）
-    h = (cur_minutes - open_minutes) / 60.0  # 0.0 = 11:00, 1.0 = 12:00, 2.0 = 13:00 ...
+    h = (cur_minutes - open_minutes) / 60.0  # 0.0 = 11:00
 
-    # 曲線設計：
-    # 11:00 較空 -> 12:00~13:00 攀升 -> 14:00~15:00 回落 -> 17:00~19:30 再攀升 -> 接近關門降至 0
     if h < 1.0:
-        # 11:00 -> 12:00: 0.32 -> 0.72
-        ratio = 0.32 + 0.40 * h
-        phase = "午間人潮攀升中"
-    elif h < 2.0:
-        # 12:00 -> 13:00: 0.72 -> 0.84
-        ratio = 0.72 + 0.12 * (h - 1.0)
-        phase = "午餐尖峰時段"
-    elif h < 4.0:
-        # 13:00 -> 15:00: 0.84 -> 0.38
-        ratio = 0.84 - 0.23 * (h - 2.0)
-        phase = "午後離峰回落中"
+        # 11:00 -> 12:00：午間人潮慢慢攀升
+        ratio = 0.30 + 0.42 * h
+        peak_tag = "離峰時段（午間攀升中）"
+    elif h < 3.0:
+        # 12:00 -> 14:00：午餐尖峰
+        if h < 2.0:
+            ratio = 0.72 + 0.12 * (h - 1.0)
+        else:
+            ratio = max(0.56, 0.84 - 0.28 * (h - 2.0))
+        peak_tag = "尖峰時段（午餐）"
     elif h < 6.0:
-        # 15:00 -> 17:00: 0.38 -> 0.50
-        ratio = 0.38 + 0.06 * (h - 4.0)
-        phase = "傍晚備餐與微幅回升"
-    elif h < 8.5:
-        # 17:00 -> 19:30: 0.50 -> 0.86
-        ratio = 0.50 + 0.144 * (h - 6.0)
-        phase = "晚餐尖峰時段"
+        # 14:00 -> 17:00：午後離峰回落
+        ratio = 0.38 + 0.12 * ((h - 3.0) / 3.0)
+        peak_tag = "離峰時段（午後）"
+    elif h < 9.5:
+        # 17:00 -> 20:30：晚餐尖峰
+        ratio = 0.50 + 0.36 * min(1.0, (h - 6.0) / 2.5)
+        peak_tag = "尖峰時段（晚餐）"
     else:
-        # 19:30 -> 關門 (10.5h 平日 / 11.0h 週五六): 0.86 -> 0.0
+        # 20:30 -> 打烊：逐步退場至 0
         remain_hours = (close_minutes - cur_minutes) / 60.0
-        span = (close_minutes - (21 * 60 + 30)) / 60.0 + 2.0
-        ratio = max(0.0, 0.86 * (remain_hours / max(0.5, span)))
-        phase = "接近打烊、人潮逐步退場"
+        span = (close_minutes - (20 * 60 + 30)) / 60.0
+        ratio = max(0.0, 0.55 * (remain_hours / max(0.5, span)))
+        peak_tag = "離峰時段（接近打烊）"
 
     return {
         "is_open": True,
         "target_ratio": round(min(0.95, max(0.0, ratio)), 4),
-        "hours_label": hours_label,
-        "phase_label": f"{day_type}・{phase}",
+        "hours_label": FULL_HOURS_LABEL,
+        "phase_label": f"{wd_label} {time_label}・{peak_tag}",
     }
 
 
@@ -124,7 +117,6 @@ def build_buildings_for_ratio(ratio, is_open):
             }
             continue
 
-        # 各棟依時段曲線微調（中午 A/C 略高、晚間 B/C 略高）
         b_ratio = ratio
         if name == "A棟":
             b_ratio = min(0.96, ratio * 1.04)
@@ -160,7 +152,7 @@ def default_state():
         "phase_label": sched["phase_label"],
         "target_ratio": sched["target_ratio"],
         "buildings": build_buildings_for_ratio(sched["target_ratio"], sched["is_open"]),
-        "updated_at": dt.strftime("%H:%M:%S"),
+        "updated_at": dt.strftime("%Y-%m-%d %H:%M:%S"),
     }
 
 
@@ -219,11 +211,9 @@ def load_state():
                 "hours_label": sched["hours_label"],
                 "phase_label": sched["phase_label"],
                 "target_ratio": sched["target_ratio"],
-                "buildings": buildings,
-                "updated_at": raw.get("updated_at", dt.strftime("%H:%M:%S")),
+                "buildings": buildings if sched["is_open"] else build_buildings_for_ratio(0.0, False),
+                "updated_at": dt.strftime("%H:%M:%S"),
             }
-            if not sched["is_open"]:
-                state["buildings"] = build_buildings_for_ratio(0.0, False)
             return state
         except Exception:
             state = default_state()
@@ -289,7 +279,6 @@ def sim_step():
     cur_ratio = occ / total if total else 0.0
     target_ratio = sched["target_ratio"]
 
-    # 往目前時段目標入座率靠攏，同時保留小幅隨機波動
     if cur_ratio < target_ratio - 0.03:
         action = "arrive_student" if random.random() < cfg["student_share"] else "arrive_general"
     elif cur_ratio > target_ratio + 0.03:
