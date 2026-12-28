@@ -54,8 +54,12 @@ def get_schedule_info(dt):
     open_minutes = 11 * 60
     cur_minutes = dt.hour * 60 + dt.minute + dt.second / 60.0
 
-    hours_label = "週五、週六 11:00–22:00" if is_fri_sat else "週一至週四、週日 11:00–21:30"
-    day_type = "週末/週五" if is_fri_sat else "平日/週日"
+    hours_label = (
+        "週五、週六 11:00–22:00"
+        if is_fri_sat
+        else "週一至週四及週日 11:00–21:30"
+    )
+    day_type = "週五、週六" if is_fri_sat else "週一至週四及週日"
 
     if cur_minutes < open_minutes or cur_minutes >= close_minutes:
         return {
