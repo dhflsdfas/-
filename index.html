@@ -38,7 +38,10 @@
     .container { max-width: 1120px; margin: 18px auto; padding: 0 14px; }
     .sync-row {
       display: flex;
-      justify-content: flex-end;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
       margin-bottom: 12px;
     }
     .sync-tag {
@@ -68,6 +71,7 @@
     .banner.ok { background: #dcfce7; color: #14532d; }
     .banner.warn { background: #fef3c7; color: #78350f; }
     .banner.high { background: #fee2e2; color: #7f1d1d; }
+    .banner.closed { background: #e5e7eb; color: #374151; }
     .recommend-box {
       background: #eff6ff;
       border: 1px solid #93c5fd;
@@ -129,7 +133,8 @@
       cursor: pointer;
       font-weight: 600;
     }
-    button:hover { background: #eef2f7; }
+    button:hover:not(:disabled) { background: #eef2f7; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
     .legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 13px; margin-bottom: 12px; }
     .legend span { display: inline-flex; align-items: center; gap: 6px; }
     .dot { width: 11px; height: 11px; border-radius: 50%; display: inline-block; }
@@ -139,13 +144,14 @@
   <header>
     <div>
       <h1>中友美食街即時座位分布</h1>
-      <div class="meta">每 4 秒全體同步更新，快速判斷前往哪一棟</div>
+      <div class="meta" id="hours-display">營業時間載入中...</div>
     </div>
     <div class="meta">總座位數 700 席</div>
   </header>
 
   <div class="container">
     <div class="sync-row">
+      <span class="sync-tag" id="phase-display">時段載入中...</span>
       <span class="sync-tag" id="sync-time">同步中...</span>
     </div>
 
@@ -182,29 +188,35 @@
 
     function getStats(data) {
       const bMap = data.buildings || {};
+      const isOpen = Boolean(data.is_open);
       let totalSeats = 0, totalEmpty = 0, totalOcc = 0;
       const list = ORDER.map(name => {
         const b = bMap[name] || { total: 0, subtitle: "", empty: 0, student: 0, general: 0, issue: 0 };
-        const occ = b.student + b.general;
-        const rate = b.total ? (occ / b.total) * 100 : 0;
-        const waitMin = rate >= 95 ? 10 : rate >= 88 ? 6 : rate >= 80 ? 3 : 0;
+        const occ = isOpen ? (b.student + b.general) : 0;
+        const rate = (isOpen && b.total) ? (occ / b.total) * 100 : 0;
+        const waitMin = !isOpen ? 0 : (rate >= 95 ? 10 : rate >= 88 ? 6 : rate >= 80 ? 3 : 0);
         totalSeats += b.total;
-        totalEmpty += b.empty;
+        totalEmpty += isOpen ? b.empty : b.total;
         totalOcc += occ;
         return { name, ...b, occ, rate, waitMin };
       });
-      const totalRate = totalSeats ? (totalOcc / totalSeats) * 100 : 0;
-      return { list, totalSeats, totalEmpty, totalRate };
+      const totalRate = (isOpen && totalSeats) ? (totalOcc / totalSeats) * 100 : 0;
+      return { list, totalSeats, totalEmpty, totalRate, isOpen };
     }
 
     function getRecommendation(stats) {
+      if (!stats.isOpen) {
+        return {
+          title: "目前非營業時間（入座率 0%）",
+          sub: `營業時間：${state.hours_label || "週一至週四、週日 11:00–21:30；週五、週六 11:00–22:00"}`
+        };
+      }
       if (stats.totalEmpty <= 0) {
         return {
           title: "目前各棟空位已滿，建議先外帶或稍候更新",
           sub: "預估等候時間：約 10 分鐘以上"
         };
       }
-      // 直接依「目前空位最多」且入座率較低的棟別推薦
       const best = [...stats.list].sort((a, b) => b.empty - a.empty)[0];
       const waitText = best.waitMin === 0 ? "目前免排隊，可直接入座" : `預估等候約 ${best.waitMin} 分鐘`;
       return {
@@ -217,13 +229,25 @@
       if (!state) return;
       const stats = getStats(state);
 
+      document.getElementById("hours-display").textContent =
+        `營業時間：${state.hours_label || "一～四/日 11:00–21:30，五～六 11:00–22:00"}`;
+      document.getElementById("phase-display").textContent =
+        `目前時段：${state.phase_label || "營業中"}`;
+
       const banner = document.getElementById("crowd-banner");
-      banner.className = "banner " + (stats.totalRate >= 85 ? "high" : stats.totalRate >= 60 ? "warn" : "ok");
-      banner.textContent = stats.totalRate >= 85
-        ? `目前全館入座率 ${stats.totalRate.toFixed(1)}%，座位較緊湊，建議優先看下方指引或改外帶。`
-        : stats.totalRate >= 60
-          ? `目前全館入座率 ${stats.totalRate.toFixed(1)}%，人潮適中，可依下方指引前往。`
-          : `目前全館入座率 ${stats.totalRate.toFixed(1)}%，座位充裕，可安心前往。`;
+      if (!stats.isOpen) {
+        banner.className = "banner closed";
+        banner.textContent = "目前已打烊或尚未營業，整體入座率 0.0%。";
+      } else if (stats.totalRate >= 85) {
+        banner.className = "banner high";
+        banner.textContent = `目前全館入座率 ${stats.totalRate.toFixed(1)}%，座位較緊湊，建議優先看下方指引或改外帶。`;
+      } else if (stats.totalRate >= 60) {
+        banner.className = "banner warn";
+        banner.textContent = `目前全館入座率 ${stats.totalRate.toFixed(1)}%，人潮適中，可依下方指引前往。`;
+      } else {
+        banner.className = "banner ok";
+        banner.textContent = `目前全館入座率 ${stats.totalRate.toFixed(1)}%，座位充裕，可安心前往。`;
+      }
 
       document.getElementById("kpi-grid").innerHTML = `
         <div class="card"><div class="kpi-label">總座位數</div><div class="kpi-val">${stats.totalSeats} 席</div></div>
@@ -237,11 +261,12 @@
         <div class="recommend-sub">${rec.sub}</div>
       `;
 
+      const disabledAttr = stats.isOpen ? "" : "disabled";
       document.getElementById("buildings-container").innerHTML = stats.list.map(b => {
-        const pEmpty = (b.empty / b.total) * 100;
-        const pStu = (b.student / b.total) * 100;
-        const pGen = (b.general / b.total) * 100;
-        const pIss = (b.issue / b.total) * 100;
+        const pEmpty = stats.isOpen ? (b.empty / b.total) * 100 : 100;
+        const pStu = stats.isOpen ? (b.student / b.total) * 100 : 0;
+        const pGen = stats.isOpen ? (b.general / b.total) * 100 : 0;
+        const pIss = stats.isOpen ? (b.issue / b.total) * 100 : 0;
         return `
           <div class="card">
             <div class="bldg-head">
@@ -258,23 +283,24 @@
               <div class="seg-issue" style="width:${pIss}%"></div>
             </div>
             <div class="metrics-row">
-              <span>空位：<b>${b.empty}</b></span>
-              <span>學生：<b>${b.student}</b></span>
-              <span>非學生/家庭：<b>${b.general}</b></span>
-              <span>異常/待清潔：<b>${b.issue}</b></span>
+              <span>空位：<b>${stats.isOpen ? b.empty : b.total}</b></span>
+              <span>學生：<b>${stats.isOpen ? b.student : 0}</b></span>
+              <span>非學生/家庭：<b>${stats.isOpen ? b.general : 0}</b></span>
+              <span>異常/待清潔：<b>${stats.isOpen ? b.issue : 0}</b></span>
             </div>
             <div class="actions-row">
-              <button onclick="act('${b.name}','arrive_student')">+1 學生入座</button>
-              <button onclick="act('${b.name}','arrive_general')">+1 家庭/非學生入座</button>
-              <button onclick="act('${b.name}','leave')">-1 離席釋出</button>
-              <button onclick="act('${b.name}','issue')">+1 異常</button>
-              <button onclick="act('${b.name}','clean')">排除 1 異常</button>
+              <button ${disabledAttr} onclick="act('${b.name}','arrive_student')">+1 學生入座</button>
+              <button ${disabledAttr} onclick="act('${b.name}','arrive_general')">+1 家庭/非學生入座</button>
+              <button ${disabledAttr} onclick="act('${b.name}','leave')">-1 離席釋出</button>
+              <button ${disabledAttr} onclick="act('${b.name}','issue')">+1 異常</button>
+              <button ${disabledAttr} onclick="act('${b.name}','clean')">排除 1 異常</button>
             </div>
           </div>
         `;
       }).join("");
 
-      document.getElementById("sync-time").textContent = "每 4 秒同步更新・最後更新：" + (state.updated_at || new Date().toLocaleTimeString("zh-TW"));
+      document.getElementById("sync-time").textContent =
+        "每 4 秒同步更新・台灣時間：" + (state.updated_at || new Date().toLocaleTimeString("zh-TW"));
     }
 
     async function act(building, action) {
